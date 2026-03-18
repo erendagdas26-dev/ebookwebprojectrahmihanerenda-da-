@@ -1,0 +1,1073 @@
+import { useState, useEffect, useRef } from “react”;
+
+// ============================================================
+// MOCK VERİTABANI (Gerçek projede backend API’ye taşınacak)
+// ============================================================
+const DB = {
+codes: {}, // { “CODE123”: { used: false, usedBy: null, usedAt: null, deviceId: null, purchaseId: “…” } }
+purchases: {}, // { “purchaseId”: { email, name, code, paidAt } }
+sessions: {}, // { “sessionToken”: { code, expiresAt } }
+};
+
+// Demo kodlar (normalde backend üretir)
+const DEMO_CODES = [“DEMO-AAAA-1111”, “DEMO-BBBB-2222”, “DEMO-CCCC-3333”];
+DEMO_CODES.forEach((c) => { DB.codes[c] = { used: false, usedBy: null, usedAt: null, deviceId: null }; });
+
+// ============================================================
+// YARDIMCI FONKSİYONLAR
+// ============================================================
+function generateCode() {
+const chars = “ABCDEFGHJKLMNPQRSTUVWXYZ23456789”;
+const seg = () => Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join(””);
+return `EBK-${seg()}-${seg()}-${seg()}`;
+}
+
+function getDeviceId() {
+let id = localStorage.getItem(”__device_id”);
+if (!id) {
+id = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+localStorage.setItem(”__device_id”, id);
+}
+return id;
+}
+
+function generateSessionToken() {
+return Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+// ============================================================
+// KİTAP İÇERİĞİ (Demo)
+// ============================================================
+const BOOK = {
+title: “Dijital Dönüşümün Sırları”,
+subtitle: “Geleceği Bugünden Şekillendirmek”,
+author: “Dr. Ayşe Kaya”,
+cover: “📘”,
+price: 149,
+pages: [
+{
+num: 1, chapter: “Önsöz”,
+content: `Dijital çağın kapılarını aralayan bu kitap, teknolojinin insan yaşamını nasıl yeniden şekillendirdiğini derinlemesine incelemektedir.\n\nSizinle paylaşacağım bu yolculuk, hem kişisel hem de profesyonel dönüşümünüze ışık tutacak. On yılı aşkın araştırma ve deneyimin distilasyonu olan bu eser, sizi geleceğe hazırlamak için kaleme alınmıştır.\n\nOkurken zihinsel bir yolculuğa çıkmaya hazır olun. Her sayfa, bir öncekinin üzerine inşa edilmiştir; bu nedenle kitabı sırayla okumanızı tavsiye ederim.`
+},
+{
+num: 2, chapter: “Bölüm 1: Dijital Dönüşüm Nedir?”,
+content: `Dijital dönüşüm, yalnızca teknolojiyi benimsemekten ibaret değildir. Bu kavram; iş süreçlerini, kurumsal kültürü ve müşteri deneyimini köklü biçimde yeniden tasarlamayı kapsar.\n\nMcKinsey araştırmalarına göre dijital dönüşümü başarıyla tamamlayan şirketler, rakiplerine kıyasla %3,5 kat daha hızlı büyümektedir. Peki bu dönüşümün sırrı nedir?\n\nCevap beklenenden daha basit: İnsanı merkeze almak. Teknolojiyi bir araç olarak kullanmak, onu amaç haline getirmemek.`
+},
+{
+num: 3, chapter: “Bölüm 1: Tarihsel Perspektif”,
+content: `İlk sanayi devriminden bu yana dünya dört büyük dönüşüm yaşadı. Her birinde kazananlar ve kaybedenler oldu. Şu an yaşadığımız dördüncü sanayi devrimi — Endüstri 4.0 — öncekilerden çok daha hızlı ilerlemektedir.\n\nBuharlı makinenin endüstriyi dönüştürmesi 80 yıl sürmüştü. İnternetin küresel ölçekte yaygınlaşması 20 yıl aldı. Yapay zekanın ekonomiyi yeniden şekillendirmesi ise yalnızca 5-10 yıl sürecek.\n\nBu hız farkı, adaptasyon sürecini hem daha kritik hem de daha zor kılmaktadır.`
+},
+{
+num: 4, chapter: “Bölüm 2: Yapay Zeka ve Geleceğimiz”,
+content: `Yapay zeka artık bilim kurgunun değil, günlük hayatımızın bir parçası. Sabah uyandığınızda telefon ekranınızda sizi karşılayan öneri algoritmaları, işe giderken kullandığınız navigasyon uygulaması, alışveriş sepetinizdeki kişiselleştirilmiş teklifler — hepsi YZ'nin eseri.\n\nAncak bu teknolojinin gerçek potansiyeli henüz yüzde birini bile açmadı. Önümüzdeki on yılda tıp, eğitim ve üretim sektörlerinde devrim niteliğinde değişimler yaşanacak.\n\nBu değişimlere hazır olmak için ne yapmalıyız?`
+},
+{
+num: 5, chapter: “Bölüm 2: Fırsatlar ve Tehditler”,
+content: `Her devrimde olduğu gibi, dijital dönüşüm de iki yüzlü bir kılıç. Bir yanda muazzam fırsatlar; öte yanda ciddi tehditler.\n\nFırsatlar arasında küresel pazarlara erişim, otomasyon sayesinde verimlilik artışı ve yeni iş modellerinin ortaya çıkması sayılabilir. Tehditler ise veri güvenliği, iş kayıpları ve dijital eşitsizliklerin derinleşmesidir.\n\nİyi haber şu: Tehditlerden haberdar olan bireyler ve kurumlar, onları fırsata dönüştürme kapasitesine sahiptir.`
+},
+{
+num: 6, chapter: “Bölüm 3: Kişisel Dönüşüm Stratejileri”,
+content: `Kurumsal dönüşüm önemlidir; ancak her şey bireyden başlar. Kendinizi dijital çağa hazırlamak için üç temel strateji öneriyorum:\n\n1. Sürekli Öğrenme: Teknik becerileri değil, öğrenmeyi öğrenin. Teknoloji değişir, öğrenme kapasitesi kalır.\n\n2. Eleştirel Düşünce: Veriyi okuyun, yorumlayın, sorgulayın. Algoritmalar öneri sunar; kararı hâlâ siz verirsiniz.\n\n3. İnsan Bağlantısı: Empati, yaratıcılık ve duygusal zeka — makinelerin kopyalayamadığı süper güçleriniz.`
+},
+{
+num: 7, chapter: “Bölüm 4: Kurumsal Dönüşüm Yol Haritası”,
+content: `Başarılı bir dijital dönüşüm üç aşamada gerçekleşir:\n\nAşama 1 — Tanı: Mevcut dijital olgunluk seviyenizi ölçün. Neredeysiniz, nereye gitmek istiyorsunuz?\n\nAşama 2 — Tasarım: Teknoloji seçiminden önce süreç tasarımını yapın. Kötü bir süreci dijitalleştirmek, onu daha hızlı kötü hale getirir.\n\nAşama 3 — Uygulama ve Ölçüm: Küçük pilot projelerle başlayın, ölçün, öğrenin ve ölçeklendirin. Büyük patlamalar yerine küçük iterasyonlar.`
+},
+{
+num: 8, chapter: “Sonuç: Geleceği Bugünden Şekillendirmek”,
+content: `Bu kitabı bitirirken size tek bir mesaj bırakmak istiyorum: Geleceği beklemek yerine, onu şekillendiren biri olun.\n\nDijital dönüşüm bir varış noktası değil, süregelen bir yolculuktur. Bu yolculukta meraklı, esnek ve insan odaklı kalmak — başarının sırrıdır.\n\nUmarım bu kitap, yolculuğunuzda size bir pusula olmuştur. Sorularınız ve geri bildirimleriniz için her zaman ulaşabilirsiniz.\n\nSevgi ve başarı dileklerimle,\nDr. Ayşe Kaya`
+},
+]
+};
+
+// ============================================================
+// STİL SİSTEMİ
+// ============================================================
+const style = document.createElement(“style”);
+style.textContent = `
+@import url(‘https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=DM+Sans:wght@300;400;500&display=swap’);
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+–ink: #1a1208;
+–parchment: #f5f0e8;
+–gold: #c9973a;
+–gold-light: #e8c97a;
+–gold-dark: #8a6420;
+–deep: #0d0a05;
+–muted: #8a7d6a;
+–surface: #fffdf8;
+–border: #e0d5c0;
+–danger: #c0392b;
+–success: #2d7a4f;
+–shadow: 0 4px 24px rgba(26,18,8,0.12);
+–shadow-lg: 0 12px 48px rgba(26,18,8,0.18);
+}
+
+body { font-family: ‘DM Sans’, sans-serif; background: var(–parchment); color: var(–ink); }
+
+.app { min-height: 100vh; }
+
+/* NAVIGATION */
+.nav {
+position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+background: rgba(245,240,232,0.92);
+backdrop-filter: blur(12px);
+border-bottom: 1px solid var(–border);
+padding: 0 2rem;
+display: flex; align-items: center; justify-content: space-between;
+height: 64px;
+}
+.nav-logo {
+font-family: ‘Cormorant Garamond’, serif;
+font-size: 1.4rem; font-weight: 600; color: var(–ink);
+display: flex; align-items: center; gap: 0.5rem;
+}
+.nav-actions { display: flex; gap: 1rem; align-items: center; }
+.nav-link {
+font-size: 0.85rem; color: var(–muted); cursor: pointer;
+background: none; border: none; font-family: ‘DM Sans’, sans-serif;
+padding: 0.5rem 1rem; border-radius: 6px; transition: all 0.2s;
+}
+.nav-link:hover { background: var(–border); color: var(–ink); }
+.nav-link.active { color: var(–gold-dark); font-weight: 500; }
+
+/* HERO */
+.hero {
+min-height: 100vh;
+display: grid; place-items: center;
+padding: 120px 2rem 80px;
+position: relative; overflow: hidden;
+}
+.hero::before {
+content: ‘’;
+position: absolute; inset: 0;
+background: radial-gradient(ellipse at 20% 50%, rgba(201,151,58,0.08) 0%, transparent 60%),
+radial-gradient(ellipse at 80% 20%, rgba(201,151,58,0.05) 0%, transparent 50%);
+}
+.hero-inner { max-width: 900px; text-align: center; position: relative; }
+.hero-badge {
+display: inline-flex; align-items: center; gap: 0.5rem;
+background: rgba(201,151,58,0.12); border: 1px solid rgba(201,151,58,0.3);
+color: var(–gold-dark); border-radius: 100px;
+padding: 0.4rem 1rem; font-size: 0.8rem; font-weight: 500;
+margin-bottom: 2rem;
+animation: fadeInDown 0.6s ease;
+}
+.hero-book-icon {
+font-size: 5rem; display: block; margin: 0 auto 2rem;
+animation: float 3s ease-in-out infinite;
+}
+@keyframes float {
+0%, 100% { transform: translateY(0); }
+50% { transform: translateY(-12px); }
+}
+.hero h1 {
+font-family: ‘Cormorant Garamond’, serif;
+font-size: clamp(2.4rem, 6vw, 4.2rem);
+font-weight: 300; line-height: 1.15;
+color: var(–ink); margin-bottom: 0.5rem;
+animation: fadeInUp 0.7s ease 0.1s both;
+}
+.hero h1 em { font-style: italic; color: var(–gold-dark); }
+.hero-sub {
+font-family: ‘Cormorant Garamond’, serif;
+font-size: 1.2rem; color: var(–muted); margin-bottom: 0.75rem;
+font-style: italic;
+animation: fadeInUp 0.7s ease 0.2s both;
+}
+.hero-author {
+font-size: 0.9rem; color: var(–muted); margin-bottom: 2.5rem;
+animation: fadeInUp 0.7s ease 0.25s both;
+}
+.hero-price-card {
+display: inline-block;
+background: var(–surface);
+border: 1px solid var(–border);
+border-radius: 20px;
+padding: 2rem 3rem;
+box-shadow: var(–shadow-lg);
+animation: fadeInUp 0.7s ease 0.3s both;
+}
+.price-main {
+font-family: ‘Cormorant Garamond’, serif;
+font-size: 3.5rem; font-weight: 600; color: var(–ink);
+line-height: 1;
+}
+.price-main span { font-size: 1.5rem; vertical-align: top; margin-top: 0.5rem; display: inline-block; }
+.price-desc { font-size: 0.85rem; color: var(–muted); margin-bottom: 1.5rem; }
+.features-list {
+list-style: none; text-align: left; margin-bottom: 1.5rem;
+display: flex; flex-direction: column; gap: 0.5rem;
+}
+.features-list li {
+font-size: 0.88rem; color: var(–ink);
+display: flex; align-items: center; gap: 0.5rem;
+}
+.features-list li::before { content: ‘✓’; color: var(–success); font-weight: 700; }
+
+/* BUTTONS */
+.btn {
+display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+padding: 0.85rem 2rem; border-radius: 10px; border: none;
+font-family: ‘DM Sans’, sans-serif; font-size: 0.95rem; font-weight: 500;
+cursor: pointer; transition: all 0.25s; text-decoration: none;
+}
+.btn-primary {
+background: linear-gradient(135deg, var(–gold) 0%, var(–gold-dark) 100%);
+color: white; box-shadow: 0 4px 16px rgba(201,151,58,0.4);
+width: 100%;
+}
+.btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(201,151,58,0.5); }
+.btn-primary:active { transform: translateY(0); }
+.btn-secondary {
+background: transparent; border: 1.5px solid var(–border);
+color: var(–ink);
+}
+.btn-secondary:hover { border-color: var(–gold); background: rgba(201,151,58,0.05); }
+.btn-ghost { background: none; border: none; color: var(–muted); font-size: 0.85rem; cursor: pointer; }
+.btn-ghost:hover { color: var(–ink); }
+
+/* MODAL / PANEL */
+.overlay {
+position: fixed; inset: 0; z-index: 200;
+background: rgba(13,10,5,0.6);
+display: grid; place-items: center; padding: 1rem;
+animation: fadeIn 0.2s ease;
+}
+.panel {
+background: var(–surface); border-radius: 20px;
+box-shadow: var(–shadow-lg); padding: 2.5rem;
+width: 100%; max-width: 480px; position: relative;
+animation: slideUp 0.3s ease;
+}
+.panel-wide { max-width: 900px; }
+.panel-close {
+position: absolute; top: 1rem; right: 1rem;
+background: none; border: none; font-size: 1.5rem;
+color: var(–muted); cursor: pointer; line-height: 1;
+width: 36px; height: 36px; border-radius: 50%;
+display: grid; place-items: center;
+transition: background 0.2s;
+}
+.panel-close:hover { background: var(–border); }
+.panel-title {
+font-family: ‘Cormorant Garamond’, serif;
+font-size: 1.8rem; font-weight: 600; margin-bottom: 0.3rem;
+}
+.panel-sub { font-size: 0.88rem; color: var(–muted); margin-bottom: 1.8rem; }
+
+/* FORM */
+.form-group { margin-bottom: 1.2rem; }
+.form-label { display: block; font-size: 0.82rem; font-weight: 500; color: var(–muted); margin-bottom: 0.4rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.form-input {
+width: 100%; padding: 0.8rem 1rem; border-radius: 8px;
+border: 1.5px solid var(–border); background: var(–parchment);
+font-family: ‘DM Sans’, sans-serif; font-size: 0.95rem; color: var(–ink);
+transition: border-color 0.2s;
+outline: none;
+}
+.form-input:focus { border-color: var(–gold); }
+.form-input.error { border-color: var(–danger); }
+.form-error { font-size: 0.82rem; color: var(–danger); margin-top: 0.4rem; }
+.form-hint { font-size: 0.82rem; color: var(–muted); margin-top: 0.4rem; }
+
+/* CODE INPUT */
+.code-input-wrap { position: relative; }
+.code-input {
+font-family: ‘Courier New’, monospace !important;
+font-size: 1.1rem !important; letter-spacing: 0.15em;
+text-align: center; text-transform: uppercase;
+}
+
+/* IYZICO MOCK */
+.iyzico-badge {
+display: flex; align-items: center; justify-content: center; gap: 0.5rem;
+padding: 0.8rem; background: #f8f9fa; border-radius: 8px;
+border: 1px solid #e0e0e0; margin-bottom: 1.2rem;
+font-size: 0.82rem; color: #555;
+}
+.iyzico-logo {
+font-weight: 700; font-size: 0.9rem;
+background: linear-gradient(135deg, #e74c3c, #c0392b);
+color: white; padding: 2px 8px; border-radius: 4px;
+}
+.card-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.secure-badges {
+display: flex; gap: 0.5rem; justify-content: center; margin-top: 1rem; flex-wrap: wrap;
+}
+.secure-badge {
+font-size: 0.75rem; color: var(–muted);
+display: flex; align-items: center; gap: 0.3rem;
+}
+
+/* SUCCESS */
+.success-icon { font-size: 3.5rem; text-align: center; margin-bottom: 1rem; }
+.code-display {
+background: var(–parchment); border: 2px dashed var(–gold);
+border-radius: 12px; padding: 1.2rem; text-align: center;
+margin: 1.2rem 0;
+}
+.code-display .code-text {
+font-family: ‘Courier New’, monospace;
+font-size: 1.3rem; font-weight: 700; color: var(–gold-dark);
+letter-spacing: 0.2em;
+}
+.code-display .code-label { font-size: 0.8rem; color: var(–muted); margin-bottom: 0.3rem; }
+
+/* READER */
+.reader {
+min-height: 100vh; padding-top: 64px;
+display: grid; grid-template-columns: 260px 1fr;
+background: var(–parchment);
+}
+.reader-sidebar {
+background: var(–surface); border-right: 1px solid var(–border);
+padding: 1.5rem 1rem; position: sticky; top: 64px; height: calc(100vh - 64px);
+overflow-y: auto;
+}
+.sidebar-title {
+font-family: ‘Cormorant Garamond’, serif;
+font-size: 1rem; font-weight: 600; color: var(–ink);
+margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(–border);
+}
+.toc-item {
+padding: 0.6rem 0.8rem; border-radius: 8px; cursor: pointer;
+font-size: 0.83rem; color: var(–muted); transition: all 0.15s;
+border: none; background: none; width: 100%; text-align: left;
+font-family: ‘DM Sans’, sans-serif;
+display: flex; gap: 0.5rem; align-items: baseline;
+}
+.toc-item:hover { background: var(–parchment); color: var(–ink); }
+.toc-item.active { background: rgba(201,151,58,0.1); color: var(–gold-dark); font-weight: 500; }
+.toc-num { font-size: 0.7rem; opacity: 0.6; min-width: 16px; }
+
+.reader-main {
+padding: 3rem 4rem; max-width: 720px;
+margin: 0 auto; width: 100%;
+}
+.page-header { margin-bottom: 2.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(–border); }
+.chapter-label { font-size: 0.8rem; color: var(–muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 0.5rem; }
+.page-title {
+font-family: ‘Cormorant Garamond’, serif;
+font-size: 2rem; font-weight: 400; color: var(–ink);
+}
+.page-body {
+font-family: ‘Cormorant Garamond’, serif;
+font-size: 1.15rem; line-height: 1.9; color: #2a1f10;
+white-space: pre-line;
+}
+.page-nav {
+display: flex; align-items: center; justify-content: space-between;
+margin-top: 3rem; padding-top: 2rem; border-top: 1px solid var(–border);
+}
+.page-indicator { font-size: 0.85rem; color: var(–muted); text-align: center; }
+.progress-bar {
+height: 3px; background: var(–border); border-radius: 2px; margin-top: 0.5rem; overflow: hidden;
+}
+.progress-fill { height: 100%; background: linear-gradient(90deg, var(–gold), var(–gold-light)); transition: width 0.3s; }
+
+/* ADMIN */
+.admin-wrap { padding: 100px 2rem 4rem; max-width: 1100px; margin: 0 auto; }
+.admin-header { margin-bottom: 2rem; }
+.admin-title { font-family: ‘Cormorant Garamond’, serif; font-size: 2.2rem; font-weight: 400; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+.stat-card {
+background: var(–surface); border: 1px solid var(–border);
+border-radius: 12px; padding: 1.5rem;
+}
+.stat-num { font-family: ‘Cormorant Garamond’, serif; font-size: 2.5rem; font-weight: 600; color: var(–ink); }
+.stat-label { font-size: 0.82rem; color: var(–muted); margin-top: 0.2rem; }
+.table-wrap {
+background: var(–surface); border: 1px solid var(–border);
+border-radius: 12px; overflow: hidden;
+}
+.table-head {
+padding: 1rem 1.5rem; border-bottom: 1px solid var(–border);
+display: flex; align-items: center; justify-content: space-between;
+}
+.table-head h3 { font-size: 1rem; font-weight: 500; }
+table { width: 100%; border-collapse: collapse; }
+th { padding: 0.8rem 1.5rem; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(–muted); text-align: left; border-bottom: 1px solid var(–border); }
+td { padding: 0.9rem 1.5rem; font-size: 0.88rem; border-bottom: 1px solid rgba(0,0,0,0.04); }
+tr:last-child td { border-bottom: none; }
+.badge {
+display: inline-block; padding: 0.2rem 0.6rem; border-radius: 100px; font-size: 0.75rem; font-weight: 500;
+}
+.badge-success { background: rgba(45,122,79,0.1); color: var(–success); }
+.badge-muted { background: rgba(138,125,106,0.1); color: var(–muted); }
+.badge-danger { background: rgba(192,57,43,0.1); color: var(–danger); }
+.mono { font-family: ‘Courier New’, monospace; font-size: 0.83rem; }
+
+/* ALERT */
+.alert {
+padding: 0.9rem 1.2rem; border-radius: 8px; font-size: 0.88rem; margin-bottom: 1rem;
+display: flex; align-items: flex-start; gap: 0.6rem;
+}
+.alert-danger { background: rgba(192,57,43,0.08); border: 1px solid rgba(192,57,43,0.2); color: var(–danger); }
+.alert-success { background: rgba(45,122,79,0.08); border: 1px solid rgba(45,122,79,0.2); color: var(–success); }
+.alert-info { background: rgba(201,151,58,0.08); border: 1px solid rgba(201,151,58,0.2); color: var(–gold-dark); }
+
+/* ANIMATIONS */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fadeInDown { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fadeInUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes slideUp { from { opacity: 0; transform: translateY(24px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.spinner {
+width: 20px; height: 20px; border: 2px solid rgba(255,255,255,0.3);
+border-top-color: white; border-radius: 50%;
+animation: spin 0.7s linear infinite;
+display: inline-block;
+}
+.spinner-dark {
+border-color: rgba(26,18,8,0.2); border-top-color: var(–gold-dark);
+}
+
+@media (max-width: 768px) {
+.reader { grid-template-columns: 1fr; }
+.reader-sidebar { display: none; }
+.reader-main { padding: 2rem 1.5rem; }
+.hero-price-card { padding: 1.5rem; }
+.panel { padding: 1.8rem; }
+.card-row { grid-template-columns: 1fr; }
+}
+`;
+document.head.appendChild(style);
+
+// ============================================================
+// ANA UYGULAMA
+// ============================================================
+export default function App() {
+const [view, setView] = useState(“home”); // home | purchase | access | reader | admin
+const [session, setSession] = useState(null); // { code, currentPage }
+const [showPurchase, setShowPurchase] = useState(false);
+const [showAccess, setShowAccess] = useState(false);
+
+// Oturum yükle
+useEffect(() => {
+const saved = localStorage.getItem(”__ebook_session”);
+if (saved) {
+try {
+const s = JSON.parse(saved);
+if (s && s.code && DB.codes[s.code]) {
+setSession(s);
+setView(“reader”);
+}
+} catch {}
+}
+}, []);
+
+const saveSession = (s) => {
+localStorage.setItem(”__ebook_session”, JSON.stringify(s));
+setSession(s);
+setView(“reader”);
+};
+
+const logout = () => {
+localStorage.removeItem(”__ebook_session”);
+setSession(null);
+setView(“home”);
+};
+
+return (
+<div className="app">
+{/* NAV */}
+<nav className="nav">
+<div className=“nav-logo” onClick={() => setView(“home”)} style={{ cursor: “pointer” }}>
+📚 E-Kitap
+</div>
+<div className="nav-actions">
+{session ? (
+<>
+<span style={{ fontSize: “0.82rem”, color: “var(–muted)” }}>
+🔐 {session.code}
+</span>
+<button className=“nav-link” onClick={() => setView(“reader”)}>Kitabı Oku</button>
+<button className="nav-link" onClick={logout}>Çıkış</button>
+</>
+) : (
+<>
+<button className=“nav-link” onClick={() => setShowAccess(true)}>Kodum Var</button>
+<button className=“nav-link” onClick={() => setView(“admin”)}>Yönetim</button>
+</>
+)}
+</div>
+</nav>
+
+```
+  {/* VIEWS */}
+  {view === "home" && (
+    <HomePage
+      onBuy={() => setShowPurchase(true)}
+      onAccess={() => setShowAccess(true)}
+    />
+  )}
+  {view === "reader" && session && (
+    <ReaderView session={session} setSession={(s) => { setSession(s); localStorage.setItem("__ebook_session", JSON.stringify(s)); }} onLogout={logout} />
+  )}
+  {view === "admin" && <AdminPanel onBack={() => setView("home")} />}
+
+  {/* MODALS */}
+  {showPurchase && (
+    <PurchaseModal
+      onClose={() => setShowPurchase(false)}
+      onSuccess={(code) => {
+        setShowPurchase(false);
+        // Demo: kodu kullanıma aç ama henüz kullanılmış sayma
+        setTimeout(() => setShowAccess(true), 400);
+      }}
+    />
+  )}
+  {showAccess && (
+    <AccessModal
+      onClose={() => setShowAccess(false)}
+      onSuccess={saveSession}
+    />
+  )}
+</div>
+```
+
+);
+}
+
+// ============================================================
+// HOME PAGE
+// ============================================================
+function HomePage({ onBuy, onAccess }) {
+return (
+<section className="hero">
+<div className="hero-inner">
+<div className="hero-badge">⭐ Bestseller • 2.400+ okuyucu</div>
+<span className="hero-book-icon">{BOOK.cover}</span>
+<h1><em>{BOOK.title}</em></h1>
+<p className="hero-sub">{BOOK.subtitle}</p>
+<p className="hero-author">— {BOOK.author}</p>
+
+```
+    <div className="hero-price-card">
+      <div className="price-main">
+        <span>₺</span>{BOOK.price}
+      </div>
+      <p className="price-desc">Tek seferlik ödeme · Ömür boyu erişim</p>
+      <ul className="features-list">
+        <li>Kişiselleştirilmiş erişim kodu</li>
+        <li>8 bölüm, sayfa sayfa okuma</li>
+        <li>Paylaşım korumalı lisans</li>
+        <li>İyzico güvenceli ödeme</li>
+      </ul>
+      <button className="btn btn-primary" onClick={onBuy} style={{ marginBottom: "0.75rem" }}>
+        Şimdi Satın Al — ₺{BOOK.price}
+      </button>
+      <button className="btn btn-ghost" onClick={onAccess} style={{ width: "100%" }}>
+        Kodum var, giriş yapayım →
+      </button>
+    </div>
+
+    <div className="secure-badges" style={{ marginTop: "2rem" }}>
+      <span className="secure-badge">🔒 SSL Şifreli</span>
+      <span className="secure-badge">🏦 İyzico Güvenceli</span>
+      <span className="secure-badge">📱 Tüm Cihazlar</span>
+      <span className="secure-badge">🛡️ Kopyalamaya Karşı Korumalı</span>
+    </div>
+  </div>
+</section>
+```
+
+);
+}
+
+// ============================================================
+// PURCHASE MODAL (İYZICO MOCK)
+// ============================================================
+function PurchaseModal({ onClose, onSuccess }) {
+const [step, setStep] = useState(“form”); // form | processing | done
+const [generatedCode, setGeneratedCode] = useState(””);
+const [form, setForm] = useState({ name: “”, email: “”, phone: “”, card: “”, expiry: “”, cvv: “” });
+const [errors, setErrors] = useState({});
+
+const validate = () => {
+const e = {};
+if (!form.name.trim()) e.name = “Ad Soyad gerekli”;
+if (!/\S+@\S+.\S+/.test(form.email)) e.email = “Geçerli e-posta girin”;
+if (form.card.replace(/\s/g, “”).length !== 16) e.card = “16 haneli kart numarası girin”;
+if (!form.expiry.match(/^\d{2}/\d{2}$/)) e.expiry = “AA/YY formatında girin”;
+if (form.cvv.length < 3) e.cvv = “Geçerli CVV girin”;
+return e;
+};
+
+const handleSubmit = () => {
+const e = validate();
+if (Object.keys(e).length) { setErrors(e); return; }
+setStep(“processing”);
+
+```
+// İyzico API simülasyonu (gerçekte backend çağrısı yapılır)
+setTimeout(() => {
+  const code = generateCode();
+  DB.codes[code] = { used: false, usedBy: null, usedAt: null, deviceId: null };
+  const pid = "PUR-" + Date.now();
+  DB.purchases[pid] = { email: form.email, name: form.name, code, paidAt: new Date().toISOString() };
+  setGeneratedCode(code);
+  setStep("done");
+}, 2800);
+```
+
+};
+
+const update = (f, v) => {
+setForm(p => ({ …p, [f]: v }));
+setErrors(p => { const n = { …p }; delete n[f]; return n; });
+};
+
+const formatCard = (v) => v.replace(/\D/g, “”).slice(0, 16).replace(/(.{4})/g, “$1 “).trim();
+const formatExpiry = (v) => { const d = v.replace(/\D/g, “”).slice(0, 4); return d.length >= 2 ? d.slice(0, 2) + “/” + d.slice(2) : d; };
+
+return (
+<div className=“overlay” onClick={(e) => e.target === e.currentTarget && onClose()}>
+<div className="panel">
+<button className="panel-close" onClick={onClose}>×</button>
+
+```
+    {step === "form" && (
+      <>
+        <div className="panel-title">Ödeme</div>
+        <div className="panel-sub">{BOOK.title} — ₺{BOOK.price}</div>
+
+        <div className="iyzico-badge">
+          <span className="iyzico-logo">iyzico</span>
+          <span>Güvenli Ödeme Altyapısı</span>
+          <span>🔒</span>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Ad Soyad</label>
+          <input className={`form-input ${errors.name ? "error" : ""}`} placeholder="Ahmet Yılmaz"
+            value={form.name} onChange={e => update("name", e.target.value)} />
+          {errors.name && <p className="form-error">{errors.name}</p>}
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">E-posta (Kodunuz buraya gönderilecek)</label>
+          <input className={`form-input ${errors.email ? "error" : ""}`} placeholder="ahmet@ornek.com"
+            value={form.email} onChange={e => update("email", e.target.value)} />
+          {errors.email && <p className="form-error">{errors.email}</p>}
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Kart Numarası</label>
+          <input className={`form-input code-input ${errors.card ? "error" : ""}`}
+            placeholder="0000 0000 0000 0000"
+            value={form.card}
+            onChange={e => update("card", formatCard(e.target.value))} />
+          {errors.card && <p className="form-error">{errors.card}</p>}
+        </div>
+
+        <div className="card-row">
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">Son Kullanma</label>
+            <input className={`form-input code-input ${errors.expiry ? "error" : ""}`}
+              placeholder="AA/YY"
+              value={form.expiry}
+              onChange={e => update("expiry", formatExpiry(e.target.value))} />
+            {errors.expiry && <p className="form-error">{errors.expiry}</p>}
+          </div>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">CVV</label>
+            <input className={`form-input code-input ${errors.cvv ? "error" : ""}`}
+              placeholder="000" maxLength={4}
+              value={form.cvv}
+              onChange={e => update("cvv", e.target.value.replace(/\D/g, ""))} />
+            {errors.cvv && <p className="form-error">{errors.cvv}</p>}
+          </div>
+        </div>
+
+        <button className="btn btn-primary" style={{ marginTop: "1.5rem" }} onClick={handleSubmit}>
+          ₺{BOOK.price} Öde ve Kitabı Al
+        </button>
+
+        <div className="secure-badges" style={{ marginTop: "1rem" }}>
+          <span className="secure-badge">🔒 256-bit SSL</span>
+          <span className="secure-badge">🏦 PCI DSS</span>
+          <span className="secure-badge">✅ 3D Secure</span>
+        </div>
+      </>
+    )}
+
+    {step === "processing" && (
+      <div style={{ textAlign: "center", padding: "2rem 0" }}>
+        <div style={{ fontSize: "3rem", marginBottom: "1.5rem" }}>⏳</div>
+        <div className="panel-title" style={{ marginBottom: "0.5rem" }}>Ödeme İşleniyor</div>
+        <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginBottom: "1.5rem" }}>
+          İyzico üzerinden ödemeniz doğrulanıyor...
+        </p>
+        <div style={{ display: "flex", justifyContent: "center" }}>
+          <div className="spinner spinner-dark"></div>
+        </div>
+      </div>
+    )}
+
+    {step === "done" && (
+      <div style={{ textAlign: "center" }}>
+        <div className="success-icon">🎉</div>
+        <div className="panel-title" style={{ marginBottom: "0.5rem" }}>Ödeme Başarılı!</div>
+        <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginBottom: "0.5rem" }}>
+          E-posta adresinize gönderildi. Kitaba erişmek için aşağıdaki kodunuzu kullanın:
+        </p>
+
+        <div className="code-display">
+          <div className="code-label">ERİŞİM KODUNUZ</div>
+          <div className="code-text">{generatedCode}</div>
+        </div>
+
+        <div className="alert alert-info">
+          🔐 Bu kod yalnızca bir cihazda kullanılabilir. Başkasıyla paylaşmayın.
+        </div>
+
+        <button className="btn btn-primary" onClick={() => onSuccess(generatedCode)}>
+          Kodu Kullan ve Kitabı Oku →
+        </button>
+      </div>
+    )}
+  </div>
+</div>
+```
+
+);
+}
+
+// ============================================================
+// ACCESS MODAL (KOD GİRİŞ)
+// ============================================================
+function AccessModal({ onClose, onSuccess }) {
+const [code, setCode] = useState(””);
+const [loading, setLoading] = useState(false);
+const [error, setError] = useState(””);
+
+const formatCode = (v) => v.toUpperCase().replace(/[^A-Z0-9-]/g, “”);
+
+const handleAccess = () => {
+const trimmed = code.trim().toUpperCase();
+if (!trimmed) { setError(“Lütfen erişim kodunuzu girin.”); return; }
+
+```
+setLoading(true);
+setError("");
+
+setTimeout(() => {
+  const entry = DB.codes[trimmed];
+  const deviceId = getDeviceId();
+
+  if (!entry) {
+    setError("❌ Bu kod geçerli değil. Kodu doğru girdiğinizden emin olun.");
+    setLoading(false);
+    return;
+  }
+
+  if (entry.used && entry.deviceId !== deviceId) {
+    setError("🚫 Bu kod daha önce başka bir cihazdan kullanılmış. Her kod yalnızca bir cihazda geçerlidir.");
+    setLoading(false);
+    return;
+  }
+
+  // İlk kullanım → kaydı yap
+  if (!entry.used) {
+    DB.codes[trimmed] = {
+      used: true,
+      usedBy: "user_" + Date.now(),
+      usedAt: new Date().toISOString(),
+      deviceId: deviceId,
+    };
+  }
+
+  const sessionToken = generateSessionToken();
+  DB.sessions[sessionToken] = { code: trimmed, expiresAt: Date.now() + 365 * 24 * 60 * 60 * 1000 };
+
+  setLoading(false);
+  onSuccess({ code: trimmed, token: sessionToken, currentPage: 0 });
+}, 1200);
+```
+
+};
+
+return (
+<div className=“overlay” onClick={(e) => e.target === e.currentTarget && onClose()}>
+<div className="panel">
+<button className="panel-close" onClick={onClose}>×</button>
+<div className="panel-title">Kitaba Giriş</div>
+<div className="panel-sub">Satın alırken aldığınız kodu girin</div>
+
+```
+    {error && (
+      <div className="alert alert-danger">
+        {error}
+      </div>
+    )}
+
+    <div className="form-group">
+      <label className="form-label">Erişim Kodu</label>
+      <div className="code-input-wrap">
+        <input
+          className="form-input code-input"
+          placeholder="EBK-XXXX-XXXX-XXXX"
+          value={code}
+          onChange={e => { setCode(formatCode(e.target.value)); setError(""); }}
+          onKeyDown={e => e.key === "Enter" && handleAccess()}
+          maxLength={19}
+        />
+      </div>
+      <p className="form-hint">Demo kodlar: DEMO-AAAA-1111 · DEMO-BBBB-2222</p>
+    </div>
+
+    <div className="alert alert-info" style={{ fontSize: "0.82rem" }}>
+      🔐 Kodunuz bu cihaza bağlanacak. Başka bir cihazdan erişmek istiyorsanız destek ile iletişime geçin.
+    </div>
+
+    <button className="btn btn-primary" onClick={handleAccess} disabled={loading}>
+      {loading ? <><span className="spinner"></span> Doğrulanıyor...</> : "Kitaba Giriş Yap →"}
+    </button>
+
+    <div style={{ textAlign: "center", marginTop: "1rem" }}>
+      <button className="btn btn-ghost">Kitabı henüz almadım</button>
+    </div>
+  </div>
+</div>
+```
+
+);
+}
+
+// ============================================================
+// READER VIEW
+// ============================================================
+function ReaderView({ session, setSession, onLogout }) {
+const currentPage = session.currentPage || 0;
+const page = BOOK.pages[currentPage];
+const progress = ((currentPage + 1) / BOOK.pages.length) * 100;
+
+const goTo = (idx) => {
+if (idx < 0 || idx >= BOOK.pages.length) return;
+setSession({ …session, currentPage: idx });
+window.scrollTo({ top: 0, behavior: “smooth” });
+};
+
+return (
+<div className="reader">
+{/* SIDEBAR */}
+<aside className="reader-sidebar">
+<div className="sidebar-title">{BOOK.title}</div>
+{BOOK.pages.map((p, i) => (
+<button key={i} className={`toc-item ${i === currentPage ? "active" : ""}`} onClick={() => goTo(i)}>
+<span className="toc-num">{p.num}</span>
+<span>{p.chapter}</span>
+</button>
+))}
+<div style={{ marginTop: “2rem”, paddingTop: “1rem”, borderTop: “1px solid var(–border)” }}>
+<button className=“btn btn-ghost” onClick={onLogout} style={{ fontSize: “0.8rem”, color: “var(–muted)” }}>
+← Çıkış Yap
+</button>
+</div>
+</aside>
+
+```
+  {/* MAIN */}
+  <main className="reader-main">
+    <div className="page-header">
+      <div className="chapter-label">{page.chapter}</div>
+      <div style={{ display: "flex", alignItems: "center", gap: "1rem", justifyContent: "space-between" }}>
+        <div className="page-indicator">
+          <div>Sayfa {currentPage + 1} / {BOOK.pages.length}</div>
+          <div className="progress-bar" style={{ width: "120px" }}>
+            <div className="progress-fill" style={{ width: `${progress}%` }}></div>
+          </div>
+        </div>
+        <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>🔐 {session.code}</div>
+      </div>
+    </div>
+
+    <div className="page-body" key={currentPage} style={{ animation: "fadeInUp 0.4s ease" }}>
+      {page.content}
+    </div>
+
+    <div className="page-nav">
+      <button className="btn btn-secondary" onClick={() => goTo(currentPage - 1)} disabled={currentPage === 0}>
+        ← Önceki
+      </button>
+      <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
+        {currentPage + 1} / {BOOK.pages.length}
+      </span>
+      <button className="btn btn-primary" onClick={() => goTo(currentPage + 1)} disabled={currentPage === BOOK.pages.length - 1}
+        style={{ padding: "0.85rem 1.5rem" }}>
+        Sonraki →
+      </button>
+    </div>
+  </main>
+</div>
+```
+
+);
+}
+
+// ============================================================
+// ADMIN PANEL
+// ============================================================
+function AdminPanel({ onBack }) {
+const [adminPass, setAdminPass] = useState(””);
+const [auth, setAuth] = useState(false);
+const [authErr, setAuthErr] = useState(false);
+const [newCodeCount, setNewCodeCount] = useState(10);
+const [newCodes, setNewCodes] = useState([]);
+const [refresh, setRefresh] = useState(0);
+
+const login = () => {
+if (adminPass === “admin123”) { setAuth(true); setAuthErr(false); }
+else setAuthErr(true);
+};
+
+const generateBulk = () => {
+const codes = Array.from({ length: newCodeCount }, () => {
+const c = generateCode();
+DB.codes[c] = { used: false, usedBy: null, usedAt: null, deviceId: null };
+return c;
+});
+setNewCodes(codes);
+setRefresh(r => r + 1);
+};
+
+const allCodes = Object.entries(DB.codes);
+const used = allCodes.filter(([, v]) => v.used).length;
+const unused = allCodes.filter(([, v]) => !v.used).length;
+
+if (!auth) {
+return (
+<div style={{ minHeight: “100vh”, paddingTop: “64px”, display: “grid”, placeItems: “center” }}>
+<div className=“panel” style={{ maxWidth: “360px” }}>
+<div className="panel-title">Yönetim Paneli</div>
+<div className="panel-sub">Erişmek için şifrenizi girin</div>
+{authErr && <div className="alert alert-danger">Hatalı şifre</div>}
+<div className="form-group">
+<label className="form-label">Şifre</label>
+<input className=“form-input” type=“password” placeholder=”••••••••”
+value={adminPass} onChange={e => setAdminPass(e.target.value)}
+onKeyDown={e => e.key === “Enter” && login()} />
+<p className="form-hint">Demo şifre: admin123</p>
+</div>
+<button className="btn btn-primary" onClick={login}>Giriş Yap</button>
+<div style={{ marginTop: “1rem”, textAlign: “center” }}>
+<button className="btn btn-ghost" onClick={onBack}>← Ana Sayfa</button>
+</div>
+</div>
+</div>
+);
+}
+
+return (
+<div className="admin-wrap">
+<div className="admin-header">
+<div style={{ display: “flex”, justifyContent: “space-between”, alignItems: “flex-start” }}>
+<div>
+<div className="admin-title">⚙️ Yönetim Paneli</div>
+<p style={{ color: “var(–muted)”, fontSize: “0.88rem” }}>{BOOK.title} — Kod & Satış Yönetimi</p>
+</div>
+<button className=“btn btn-secondary” onClick={onBack} style={{ padding: “0.6rem 1.2rem”, fontSize: “0.85rem” }}>← Geri</button>
+</div>
+</div>
+
+```
+  {/* STATS */}
+  <div className="stats-grid">
+    <div className="stat-card">
+      <div className="stat-num">{allCodes.length}</div>
+      <div className="stat-label">Toplam Kod</div>
+    </div>
+    <div className="stat-card">
+      <div className="stat-num" style={{ color: "var(--success)" }}>{used}</div>
+      <div className="stat-label">Kullanılmış</div>
+    </div>
+    <div className="stat-card">
+      <div className="stat-num" style={{ color: "var(--gold-dark)" }}>{unused}</div>
+      <div className="stat-label">Kullanılmamış</div>
+    </div>
+    <div className="stat-card">
+      <div className="stat-num">₺{used * BOOK.price}</div>
+      <div className="stat-label">Toplam Gelir</div>
+    </div>
+  </div>
+
+  {/* KOD ÜRET */}
+  <div className="table-wrap" style={{ marginBottom: "1.5rem" }}>
+    <div className="table-head">
+      <h3>Toplu Kod Üret</h3>
+    </div>
+    <div style={{ padding: "1.5rem" }}>
+      <div style={{ display: "flex", gap: "1rem", alignItems: "flex-end" }}>
+        <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
+          <label className="form-label">Adet</label>
+          <input className="form-input" type="number" min={1} max={1000}
+            value={newCodeCount} onChange={e => setNewCodeCount(+e.target.value)} />
+        </div>
+        <button className="btn btn-primary" style={{ width: "auto", padding: "0.85rem 1.5rem" }} onClick={generateBulk}>
+          Kod Üret
+        </button>
+      </div>
+      {newCodes.length > 0 && (
+        <div style={{ marginTop: "1rem" }}>
+          <p style={{ fontSize: "0.82rem", color: "var(--success)", marginBottom: "0.5rem" }}>
+            ✓ {newCodes.length} kod üretildi
+          </p>
+          <div style={{
+            background: "var(--parchment)", borderRadius: "8px", padding: "1rem",
+            fontFamily: "monospace", fontSize: "0.82rem", maxHeight: "120px", overflowY: "auto",
+            color: "var(--ink)"
+          }}>
+            {newCodes.map((c, i) => <div key={i}>{c}</div>)}
+          </div>
+        </div>
+      )}
+    </div>
+  </div>
+
+  {/* KOD TABLOSU */}
+  <div className="table-wrap">
+    <div className="table-head">
+      <h3>Tüm Kodlar ({allCodes.length})</h3>
+    </div>
+    <div style={{ overflowX: "auto" }}>
+      <table>
+        <thead>
+          <tr>
+            <th>Kod</th>
+            <th>Durum</th>
+            <th>Cihaz ID</th>
+            <th>Kullanım Tarihi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {allCodes.slice().reverse().map(([code, info]) => (
+            <tr key={code}>
+              <td><span className="mono">{code}</span></td>
+              <td>
+                {info.used
+                  ? <span className="badge badge-success">✓ Kullanılmış</span>
+                  : <span className="badge badge-muted">● Bekliyor</span>
+                }
+              </td>
+              <td><span className="mono" style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+                {info.deviceId ? info.deviceId.slice(0, 16) + "..." : "—"}
+              </span></td>
+              <td style={{ color: "var(--muted)", fontSize: "0.82rem" }}>
+                {info.usedAt ? new Date(info.usedAt).toLocaleString("tr-TR") : "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+```
+
+);
+}
